@@ -9,7 +9,7 @@ exit /b
 #  토스트 알림 (Windows)  -  시간이 되면 화면 상단에 토스트 팝업
 # ---------------------------------------------------------------
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
-$APP_VERSION = '1.1'
+$APP_VERSION = '1.2'
 $UPD_BASE = 'https://raw.githubusercontent.com/elaineyr2858-droid/toast-alarm/main'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -871,12 +871,10 @@ $miUpd.add_Click({ Apply-Update })
 $menu.Items.Insert(2, $miUpd)
 $updTimer = New-Object System.Windows.Threading.DispatcherTimer
 $updTimer.Interval = [TimeSpan]::FromSeconds(8)
-$script:firstCheck = $true
 $updTimer.add_Tick({
   param($s, $e)
-  $s.Interval = [TimeSpan]::FromMinutes(30)
-  $st = $script:firstCheck; $script:firstCheck = $false
-  Check-Update $false $st
+  $s.Stop()
+  Check-Update $false $true
 })
 $updTimer.Start()
 
