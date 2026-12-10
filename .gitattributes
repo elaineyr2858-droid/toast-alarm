@@ -1,0 +1,2 @@
+*.bat binary
+version.txt text eol=lf
