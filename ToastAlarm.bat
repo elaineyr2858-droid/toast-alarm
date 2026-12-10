@@ -9,7 +9,7 @@ exit /b
 #  토스트 알림 (Windows)  -  시간이 되면 화면 상단에 토스트 팝업
 # ---------------------------------------------------------------
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
-$APP_VERSION = '1.3'
+$APP_VERSION = '1.4'
 $UPD_BASE = 'https://raw.githubusercontent.com/elaineyr2858-droid/toast-alarm/main'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -253,6 +253,23 @@ $mainXaml = @'
         <Border Background="#D9FFFFFF" CornerRadius="24" Padding="22,6,22,18" BorderBrush="#F2FFFFFF" BorderThickness="1">
           <Border.Effect><DropShadowEffect BlurRadius="40" ShadowDepth="8" Opacity="0.12" Color="#3C5A96"/></Border.Effect>
           <StackPanel>
+            <TextBlock Style="{DynamicResource Lbl}" x:Name="LblDate" Text="날짜"/>
+            <Grid>
+              <TextBox x:Name="TxtDate" Style="{DynamicResource Field}" Height="56" FontSize="20" FontWeight="SemiBold" IsReadOnly="True" Cursor="Hand"/>
+              <Button x:Name="BtnCal" Style="{DynamicResource Link}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="달력 열기">
+                <Viewbox Width="22" Height="22"><Canvas Width="24" Height="24"><Path Data="M4,6 L20,6 L20,20 L4,20 Z M4,10 L20,10 M8,3 L8,7 M16,3 L16,7" Stroke="#17203D" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+              </Button>
+              <Popup x:Name="CalPop" PlacementTarget="{Binding ElementName=TxtDate}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="6">
+                <Border Background="White" CornerRadius="16" Padding="10" BorderBrush="#3317203D" BorderThickness="1">
+                  <Calendar x:Name="Cal" BorderThickness="0" Background="White"/>
+                </Border>
+              </Popup>
+            </Grid>
+            <WrapPanel Margin="0,10,0,0">
+              <RadioButton x:Name="D0" Style="{DynamicResource Seg}" GroupName="day" Content="오늘" Tag="0" Margin="0,0,8,6"/>
+              <RadioButton x:Name="D1" Style="{DynamicResource Seg}" GroupName="day" Content="내일" Tag="1" Margin="0,0,8,6"/>
+              <RadioButton x:Name="D2" Style="{DynamicResource Seg}" GroupName="day" Content="모레" Tag="2" Margin="0,0,8,6"/>
+            </WrapPanel>
             <TextBlock Style="{DynamicResource Lbl}" Text="몇 시에 (예: 14:30)"/>
             <TextBox x:Name="TxtTime" Style="{DynamicResource Field}" Height="60" FontSize="30" FontWeight="SemiBold" MaxLength="5"/>
             <WrapPanel Margin="0,10,0,0">
@@ -260,13 +277,6 @@ $mainXaml = @'
               <Button x:Name="B15" Style="{DynamicResource Pill}" Content="+15분"  Margin="0,0,8,6"/>
               <Button x:Name="B30" Style="{DynamicResource Pill}" Content="+30분"  Margin="0,0,8,6"/>
               <Button x:Name="B60" Style="{DynamicResource Pill}" Content="+1시간" Margin="0,0,8,6"/>
-            </WrapPanel>
-            <TextBlock Style="{DynamicResource Lbl}" x:Name="LblDate" Text="날짜"/>
-            <WrapPanel>
-              <Button x:Name="D0" Style="{DynamicResource Pill}" Content="오늘" Margin="0,0,8,6"/>
-              <Button x:Name="D1" Style="{DynamicResource Pill}" Content="내일" Margin="0,0,8,6"/>
-              <Button x:Name="D2" Style="{DynamicResource Pill}" Content="모레" Margin="0,0,8,6"/>
-              <DatePicker x:Name="DPick" Width="190" Height="40" Margin="0,0,8,6" FontSize="14" VerticalContentAlignment="Center" BorderBrush="#3317203D" Foreground="#17203D" Background="White"/>
             </WrapPanel>
             <TextBlock Style="{DynamicResource Lbl}" Text="무엇을 알려 줄까요"/>
             <TextBox x:Name="TxtMsg" Style="{DynamicResource Field}" Height="48" FontSize="15" MaxLength="120"/>
@@ -499,7 +509,7 @@ $main = [Windows.Markup.XamlReader]::Parse($mainXaml)
 $main.Icon = $script:winIcon
 $main.FindName('Logo').Source = $script:winIcon
 $ui = @{}
-foreach ($n in 'TxtTime','TxtMsg','B5','B15','B30','B60','ROnce','RDaily','RWeek','TxtErr','BtnAdd','ChkSound','BtnTest','TxtNext','List','ChkStartup','ThA','ThB','ThC','ThD','S2','S3','S5','FxSlide','FxBounce','FxShake','FxSparkle','FxPulse','FxPop','PopToggle','PopArrow','TxtPopSum','PopPanel','UpdBar','BtnUpd','TxtUpd','BtnCheck','TxtVer','D0','D1','D2','DPick','LblDate') { $ui[$n] = $main.FindName($n) }
+foreach ($n in 'TxtTime','TxtMsg','B5','B15','B30','B60','ROnce','RDaily','RWeek','TxtErr','BtnAdd','ChkSound','BtnTest','TxtNext','List','ChkStartup','ThA','ThB','ThC','ThD','S2','S3','S5','FxSlide','FxBounce','FxShake','FxSparkle','FxPulse','FxPop','PopToggle','PopArrow','TxtPopSum','PopPanel','UpdBar','BtnUpd','TxtUpd','BtnCheck','TxtVer','D0','D1','D2','TxtDate','BtnCal','CalPop','Cal','LblDate') { $ui[$n] = $main.FindName($n) }
 
 # ---------- 설정 ----------
 $script:cfgf = Join-Path $script:dir 'settings.json'
@@ -737,15 +747,42 @@ function Render {
 # ---------- 입력 이벤트 ----------
 $t0 = (Get-Date).AddMinutes(15)
 $ui.TxtTime.Text = $t0.ToString('HH:mm')
-$ui.DPick.DisplayDateStart = (Get-Date).Date
-$ui.DPick.SelectedDate = $t0.Date
+$script:selDate = $t0.Date
+$script:syncDay = $false
+function Set-Day([datetime]$d) {
+  $script:selDate = $d.Date
+  $diff = ($d.Date - (Get-Date).Date).Days
+  $txt = $d.ToString('yyyy년 M월 d일 (ddd)', $KO)
+  if ($diff -ge 0 -and $diff -le 2) { $txt += '  ·  ' + (@('오늘', '내일', '모레')[$diff]) }
+  $ui.TxtDate.Text = $txt
+  $script:syncDay = $true
+  foreach ($k in 0, 1, 2) { $ui["D$k"].IsChecked = ($diff -eq $k) }
+  $script:syncDay = $false
+}
+$ui.Cal.DisplayDateStart = (Get-Date).Date
+$script:calSync = $false
+$openCal = {
+  $script:calSync = $true
+  $ui.Cal.DisplayDateStart = (Get-Date).Date
+  $ui.Cal.SelectedDate = $script:selDate; $ui.Cal.DisplayDate = $script:selDate
+  $script:calSync = $false
+  $ui.CalPop.IsOpen = $true
+}
+$ui.TxtDate.add_PreviewMouseLeftButtonDown({ param($s, $e) $e.Handled = $true; & $openCal })
+$ui.BtnCal.add_Click($openCal)
+$ui.Cal.add_SelectedDatesChanged({
+  if ($script:calSync) { return }
+  if ($ui.Cal.SelectedDate) { Set-Day ([datetime]$ui.Cal.SelectedDate); $ui.TxtErr.Visibility = 'Collapsed' }
+  $ui.CalPop.IsOpen = $false
+  [System.Windows.Input.Mouse]::Capture($null) | Out-Null
+})
+Set-Day $t0.Date
 foreach ($p in @(@('B5', 5), @('B15', 15), @('B30', 30), @('B60', 60))) {
   $ui[$p[0]].Tag = $p[1]
-  $ui[$p[0]].add_Click({ param($s, $e) $t = (Get-Date).AddMinutes([int]$s.Tag); $ui.TxtTime.Text = $t.ToString('HH:mm'); $ui.DPick.SelectedDate = $t.Date; $ui.TxtErr.Visibility = 'Collapsed' })
+  $ui[$p[0]].add_Click({ param($s, $e) $t = (Get-Date).AddMinutes([int]$s.Tag); $ui.TxtTime.Text = $t.ToString('HH:mm'); Set-Day $t.Date; $ui.TxtErr.Visibility = 'Collapsed' })
 }
-foreach ($p in @(@('D0', 0), @('D1', 1), @('D2', 2))) {
-  $ui[$p[0]].Tag = $p[1]
-  $ui[$p[0]].add_Click({ param($s, $e) $ui.DPick.SelectedDate = (Get-Date).Date.AddDays([int]$s.Tag); $ui.TxtErr.Visibility = 'Collapsed' })
+foreach ($n in 'D0', 'D1', 'D2') {
+  $ui[$n].add_Checked({ param($s, $e) if (-not $script:syncDay) { Set-Day ((Get-Date).Date.AddDays([int]$s.Tag)); $ui.TxtErr.Visibility = 'Collapsed' } })
 }
 $setDateLbl = { $ui.LblDate.Text = $(if ($ui.ROnce.IsChecked) { '날짜' } else { '시작하는 날짜' }) }
 $ui.ROnce.add_Checked($setDateLbl); $ui.RDaily.add_Checked($setDateLbl); $ui.RWeek.add_Checked($setDateLbl)
@@ -756,8 +793,8 @@ $ui.BtnAdd.add_Click({
     if ($h -le 23 -and $mm -le 59) {
       $time = '{0:00}:{1:00}' -f $h, $mm
       $rep = $(if ($ui.RDaily.IsChecked) { 'daily' } elseif ($ui.RWeek.IsChecked) { 'weekdays' } else { 'once' })
-      $day = $ui.DPick.SelectedDate; if (-not $day) { $day = (Get-Date).Date }
-      $day = ([datetime]$day).Date
+      $day = ([datetime]$script:selDate).Date
+      if ($day -lt (Get-Date).Date) { $day = (Get-Date).Date }
       $now = Get-Date
       if ($rep -eq 'once') {
         $at = $day.AddHours($h).AddMinutes($mm)
