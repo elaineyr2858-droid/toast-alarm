@@ -9,7 +9,7 @@ exit /b
 #  토스트 알림 (Windows)  -  시간이 되면 화면 상단에 토스트 팝업
 # ---------------------------------------------------------------
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
-$APP_VERSION = '1.0'
+$APP_VERSION = '1.1'
 $UPD_BASE = 'https://raw.githubusercontent.com/elaineyr2858-droid/toast-alarm/main'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -801,16 +801,27 @@ $main.add_Closing({
 # ---------- 업데이트 ----------
 $ui.TxtVer.Text = "버전 $APP_VERSION"
 $script:newVer = $null
+$script:skipAuto = $false
+$script:updMark = Join-Path $script:dir 'updated.txt'
+$script:justUpdated = $null
+try {
+  if (Test-Path $script:updMark) {
+    $mv = (Get-Content $script:updMark -Raw).Trim()
+    Remove-Item $script:updMark -Force
+    if ([version]$APP_VERSION -ge [version]$mv) { $script:justUpdated = $APP_VERSION } else { $script:skipAuto = $true }
+  }
+} catch {}
 function Get-Remote([string]$name) {
   $wc = New-Object System.Net.WebClient
   $wc.Headers['Cache-Control'] = 'no-cache'
   $wc.Encoding = [Text.Encoding]::UTF8
   return $wc.DownloadData("$UPD_BASE/$name" + '?t=' + [DateTime]::UtcNow.Ticks)
 }
-function Check-Update([bool]$manual = $false) {
+function Check-Update([bool]$manual = $false, [bool]$startup = $false) {
   try {
     $v = [Text.Encoding]::UTF8.GetString((Get-Remote 'version.txt')).Trim()
     if ([version]$v -gt [version]$APP_VERSION) {
+      if ($startup -and $env:JETTAE_PATH -and -not $script:skipAuto) { Apply-Update $true; return }
       $first = ($script:newVer -ne $v)
       $script:newVer = $v
       $ui.TxtUpd.Text = "새 버전 $v 이 나왔어요"
@@ -824,13 +835,16 @@ function Check-Update([bool]$manual = $false) {
     if ($manual) { $script:tray.ShowBalloonTip(3000, '토스트 알림', '업데이트를 확인하지 못했어요. 인터넷 연결을 확인해 주세요.', [System.Windows.Forms.ToolTipIcon]::None) }
   }
 }
-function Apply-Update {
+function Apply-Update([bool]$silent = $false) {
   if (-not $env:JETTAE_PATH) { return }
   try {
     $ui.BtnUpd.IsEnabled = $false; $ui.TxtUpd.Text = '새 버전을 받는 중이에요…'
     $bytes = Get-Remote 'ToastAlarm.bat'
     $text = [Text.Encoding]::UTF8.GetString($bytes)
-    if (-not $text.StartsWith('<# : batch') -or $text -notmatch '\$APP_VERSION = ') { throw 'bad file' }
+    if (-not $text.StartsWith('<# : batch') -or $text -notmatch "\`$APP_VERSION = '([0-9.]+)'") { throw 'bad file' }
+    $fileVer = $Matches[1]
+    if ([version]$fileVer -le [version]$APP_VERSION) { throw 'not newer' }
+    try { New-Item -ItemType Directory -Force -Path $script:dir | Out-Null; Set-Content -Path $script:updMark -Value $fileVer -Encoding UTF8 } catch {}
     $bak = $env:JETTAE_PATH + '.bak'
     Copy-Item $env:JETTAE_PATH $bak -Force
     [IO.File]::WriteAllBytes($env:JETTAE_PATH, $bytes)
@@ -839,9 +853,11 @@ function Apply-Update {
     foreach ($t in @($script:toasts)) { $t.Close() }
     $script:tray.Visible = $false; $script:tray.Dispose()
     try { $script:mtx.ReleaseMutex(); $script:mtx.Dispose() } catch {}
-    Start-Process -FilePath $env:JETTAE_PATH -WindowStyle Hidden
+    if ($env:JETTAE_ARG) { Start-Process -FilePath $env:JETTAE_PATH -ArgumentList $env:JETTAE_ARG -WindowStyle Hidden }
+    else { Start-Process -FilePath $env:JETTAE_PATH -WindowStyle Hidden }
     $app.Shutdown()
   } catch {
+    if ($silent) { $script:skipAuto = $true; Check-Update; return }
     $ui.BtnUpd.IsEnabled = $true
     $ui.TxtUpd.Text = '업데이트하지 못했어요. 잠시 후 다시 눌러 주세요.'
   }
@@ -855,7 +871,13 @@ $miUpd.add_Click({ Apply-Update })
 $menu.Items.Insert(2, $miUpd)
 $updTimer = New-Object System.Windows.Threading.DispatcherTimer
 $updTimer.Interval = [TimeSpan]::FromSeconds(8)
-$updTimer.add_Tick({ param($s, $e) $s.Interval = [TimeSpan]::FromHours(6); Check-Update })
+$script:firstCheck = $true
+$updTimer.add_Tick({
+  param($s, $e)
+  $s.Interval = [TimeSpan]::FromMinutes(30)
+  $st = $script:firstCheck; $script:firstCheck = $false
+  Check-Update $false $st
+})
 $updTimer.Start()
 
 # ---------- 타이머 ----------
@@ -878,6 +900,7 @@ $timer.add_Tick({
 Load-Items
 Render
 $script:ready = $true
+if ($script:justUpdated) { Show-Toast "$($script:justUpdated) 버전으로 업데이트했어요" (Get-Date).ToString('HH:mm') }
 $timer.Start()
 if ($env:JETTAE_ARG -ne '/tray') { $main.Show() }
 [void]$app.Run()
