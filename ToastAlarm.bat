@@ -9,7 +9,7 @@ exit /b
 #  토스트 알림 (Windows)  -  시간이 되면 화면 상단에 토스트 팝업
 # ---------------------------------------------------------------
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
-$APP_VERSION = '1.2'
+$APP_VERSION = '1.3'
 $UPD_BASE = 'https://raw.githubusercontent.com/elaineyr2858-droid/toast-alarm/main'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -67,11 +67,22 @@ function NextAt([string]$time, [string]$rep, [datetime]$from) {
 function LeftText([long]$ticks) {
   $min = [Math]::Round([TimeSpan]::FromTicks($ticks - (Get-Date).Ticks).TotalMinutes)
   if ($min -lt 1) { return '곧' }
-  $h = [Math]::Floor($min / 60); $m = $min % 60
+  $dd = [Math]::Floor($min / 1440); $h = [Math]::Floor(($min % 1440) / 60); $m = $min % 60
   $s = ''
+  if ($dd -gt 0) { $s += "${dd}일 "; $m = 0 }
   if ($h -gt 0) { $s += "${h}시간 " }
   if ($m -gt 0) { $s += "${m}분" }
   return ($s.Trim() + ' 남음')
+}
+
+$KO = [Globalization.CultureInfo]::GetCultureInfo('ko-KR')
+function DayLabel([datetime]$d) {
+  $diff = ($d.Date - (Get-Date).Date).Days
+  if ($diff -eq 0) { return '오늘' }
+  if ($diff -eq 1) { return '내일' }
+  if ($diff -eq 2) { return '모레' }
+  if ($d.Year -ne (Get-Date).Year) { return $d.ToString('yyyy년 M월 d일 (ddd)', $KO) }
+  return $d.ToString('M월 d일 (ddd)', $KO)
 }
 
 # ---------- 공통 스타일 ----------
@@ -249,6 +260,13 @@ $mainXaml = @'
               <Button x:Name="B15" Style="{DynamicResource Pill}" Content="+15분"  Margin="0,0,8,6"/>
               <Button x:Name="B30" Style="{DynamicResource Pill}" Content="+30분"  Margin="0,0,8,6"/>
               <Button x:Name="B60" Style="{DynamicResource Pill}" Content="+1시간" Margin="0,0,8,6"/>
+            </WrapPanel>
+            <TextBlock Style="{DynamicResource Lbl}" x:Name="LblDate" Text="날짜"/>
+            <WrapPanel>
+              <Button x:Name="D0" Style="{DynamicResource Pill}" Content="오늘" Margin="0,0,8,6"/>
+              <Button x:Name="D1" Style="{DynamicResource Pill}" Content="내일" Margin="0,0,8,6"/>
+              <Button x:Name="D2" Style="{DynamicResource Pill}" Content="모레" Margin="0,0,8,6"/>
+              <DatePicker x:Name="DPick" Width="190" Height="40" Margin="0,0,8,6" FontSize="14" VerticalContentAlignment="Center" BorderBrush="#3317203D" Foreground="#17203D" Background="White"/>
             </WrapPanel>
             <TextBlock Style="{DynamicResource Lbl}" Text="무엇을 알려 줄까요"/>
             <TextBox x:Name="TxtMsg" Style="{DynamicResource Field}" Height="48" FontSize="15" MaxLength="120"/>
@@ -481,7 +499,7 @@ $main = [Windows.Markup.XamlReader]::Parse($mainXaml)
 $main.Icon = $script:winIcon
 $main.FindName('Logo').Source = $script:winIcon
 $ui = @{}
-foreach ($n in 'TxtTime','TxtMsg','B5','B15','B30','B60','ROnce','RDaily','RWeek','TxtErr','BtnAdd','ChkSound','BtnTest','TxtNext','List','ChkStartup','ThA','ThB','ThC','ThD','S2','S3','S5','FxSlide','FxBounce','FxShake','FxSparkle','FxPulse','FxPop','PopToggle','PopArrow','TxtPopSum','PopPanel','UpdBar','BtnUpd','TxtUpd','BtnCheck','TxtVer') { $ui[$n] = $main.FindName($n) }
+foreach ($n in 'TxtTime','TxtMsg','B5','B15','B30','B60','ROnce','RDaily','RWeek','TxtErr','BtnAdd','ChkSound','BtnTest','TxtNext','List','ChkStartup','ThA','ThB','ThC','ThD','S2','S3','S5','FxSlide','FxBounce','FxShake','FxSparkle','FxPulse','FxPop','PopToggle','PopArrow','TxtPopSum','PopPanel','UpdBar','BtnUpd','TxtUpd','BtnCheck','TxtVer','D0','D1','D2','DPick','LblDate') { $ui[$n] = $main.FindName($n) }
 
 # ---------- 설정 ----------
 $script:cfgf = Join-Path $script:dir 'settings.json'
@@ -676,6 +694,11 @@ function Render {
     $state = $(if ($it.on) { LeftText $it.at } else { '끝남' })
     $again = $(if ($it.on) { '' } else { '<Button x:Name="Again" Style="{DynamicResource Pill}" Content="다시" Height="36" Margin="0,0,6,0"/>' })
     $m = $(if ($it.msg) { $it.msg } else { '알림 시간이에요' })
+    $atDt = New-Object DateTime ([long]$it.at)
+    $parts = @()
+    if ($it.rep -eq 'once') { $parts += (DayLabel $atDt) } elseif ($it.on) { $parts += ('다음 ' + (DayLabel $atDt)) }
+    $parts += $REP[$it.rep]
+    $dayTxt = ($parts -join ' · ')
     $rx = @"
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Background="#D9FFFFFF" CornerRadius="18" Padding="16,12" Margin="0,0,0,8" BorderBrush="#F2FFFFFF" BorderThickness="1" Opacity="$op">
@@ -684,7 +707,7 @@ function Render {
     <TextBlock FontSize="28" FontWeight="Light" VerticalAlignment="Center" Foreground="#17203D">$(Esc $it.time)</TextBlock>
     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
       <TextBlock FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#17203D">$(Esc $m)</TextBlock>
-      <TextBlock FontSize="12.5" Foreground="#4A5578" Margin="0,2,0,0"><Run>$(Esc $REP[$it.rep]) · </Run><Run Foreground="#2F6FC4" FontWeight="Bold">$(Esc $state)</Run></TextBlock>
+      <TextBlock FontSize="12.5" Foreground="#4A5578" Margin="0,2,0,0"><Run>$(Esc $dayTxt) · </Run><Run Foreground="#2F6FC4" FontWeight="Bold">$(Esc $state)</Run></TextBlock>
     </StackPanel>
     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
       $again
@@ -705,18 +728,27 @@ function Render {
   }
   $next = @($script:items | Where-Object { $_.on } | Sort-Object at) | Select-Object -First 1
   if ($next) {
-    $ui.TxtNext.Text = "다음 $($next.time) · $(LeftText $next.at)"
+    $ui.TxtNext.Text = "다음 $(DayLabel (New-Object DateTime ([long]$next.at))) $($next.time) · $(LeftText $next.at)"
     $tip = "토스트 알림 · 다음 $($next.time)"
   } else { $ui.TxtNext.Text = ''; $tip = '토스트 알림 · 예정 없음' }
   if ($script:tray) { $script:tray.Text = $tip.Substring(0, [Math]::Min(63, $tip.Length)) }
 }
 
 # ---------- 입력 이벤트 ----------
-$ui.TxtTime.Text = (Get-Date).AddMinutes(15).ToString('HH:mm')
+$t0 = (Get-Date).AddMinutes(15)
+$ui.TxtTime.Text = $t0.ToString('HH:mm')
+$ui.DPick.DisplayDateStart = (Get-Date).Date
+$ui.DPick.SelectedDate = $t0.Date
 foreach ($p in @(@('B5', 5), @('B15', 15), @('B30', 30), @('B60', 60))) {
   $ui[$p[0]].Tag = $p[1]
-  $ui[$p[0]].add_Click({ param($s, $e) $ui.TxtTime.Text = (Get-Date).AddMinutes([int]$s.Tag).ToString('HH:mm'); $ui.TxtErr.Visibility = 'Collapsed' })
+  $ui[$p[0]].add_Click({ param($s, $e) $t = (Get-Date).AddMinutes([int]$s.Tag); $ui.TxtTime.Text = $t.ToString('HH:mm'); $ui.DPick.SelectedDate = $t.Date; $ui.TxtErr.Visibility = 'Collapsed' })
 }
+foreach ($p in @(@('D0', 0), @('D1', 1), @('D2', 2))) {
+  $ui[$p[0]].Tag = $p[1]
+  $ui[$p[0]].add_Click({ param($s, $e) $ui.DPick.SelectedDate = (Get-Date).Date.AddDays([int]$s.Tag); $ui.TxtErr.Visibility = 'Collapsed' })
+}
+$setDateLbl = { $ui.LblDate.Text = $(if ($ui.ROnce.IsChecked) { '날짜' } else { '시작하는 날짜' }) }
+$ui.ROnce.add_Checked($setDateLbl); $ui.RDaily.add_Checked($setDateLbl); $ui.RWeek.add_Checked($setDateLbl)
 $ui.BtnAdd.add_Click({
   $t = $ui.TxtTime.Text.Trim()
   if ($t -match '^(\d{1,2})[:시 ]?(\d{2})$') {
@@ -724,7 +756,21 @@ $ui.BtnAdd.add_Click({
     if ($h -le 23 -and $mm -le 59) {
       $time = '{0:00}:{1:00}' -f $h, $mm
       $rep = $(if ($ui.RDaily.IsChecked) { 'daily' } elseif ($ui.RWeek.IsChecked) { 'weekdays' } else { 'once' })
-      Add-Alarm $time $ui.TxtMsg.Text.Trim() $rep
+      $day = $ui.DPick.SelectedDate; if (-not $day) { $day = (Get-Date).Date }
+      $day = ([datetime]$day).Date
+      $now = Get-Date
+      if ($rep -eq 'once') {
+        $at = $day.AddHours($h).AddMinutes($mm)
+        if ($at -le $now) {
+          $ui.TxtErr.Text = '이미 지난 시각이에요. 날짜나 시각을 확인해 주세요.'
+          $ui.TxtErr.Visibility = 'Visible'
+          return
+        }
+      } else {
+        $from = $(if ($day -gt $now.Date) { $day.AddTicks(-1) } else { $now })
+        $at = NextAt $time $rep $from
+      }
+      Add-Alarm $time $ui.TxtMsg.Text.Trim() $rep $at
       $ui.TxtMsg.Text = ''; $ui.TxtErr.Visibility = 'Collapsed'
       return
     }
